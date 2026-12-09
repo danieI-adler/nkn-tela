@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NKN VOICE — Sala P2P de Voz e Tela</title>
-    <meta name="description" content="Transmissão de tela e voz P2P serverless no estilo NKN. 100% estático via WebRTC e Trystero." />
+    <title>NKN TELA — Transmissão de Tela P2P</title>
+    <meta name="description" content="Transmissão de tela P2P serverless no estilo NKN. 100% estático via WebRTC e Trystero." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,7 +23,7 @@
             <span class="font-kanji">声</span>
           </div>
           <div class="header-brand">
-            <span class="font-display header-title">NKN VOICE</span>
+            <span class="font-display header-title">NKN TELA</span>
             <span class="tag-pill">P2P</span>
           </div>
           <div class="room-badge" title="Sala atual (edite e pressione Enter para trocar)">
@@ -149,21 +149,6 @@
 
       <!-- BOTTOM CONTROL DOCK -->
       <footer id="control-dock" class="control-dock">
-        <div class="dock-group">
-          <button type="button" id="mic-btn" class="btn btn-dock">
-            Microfone Ativo
-          </button>
-          <button type="button" id="deafen-btn" class="btn btn-dock">
-            Ouvindo
-          </button>
-          <div class="select-wrap">
-            <label for="mic-select" class="sr-only">Selecionar microfone</label>
-            <select id="mic-select" class="nkn-select" title="Microfone">
-              <option value="">Microfone padrão</option>
-            </select>
-          </div>
-        </div>
-
         <div class="dock-group dock-stream-group">
           <button type="button" id="screen-btn" class="btn btn-crimson">
             Compartilhar Tela
@@ -256,7 +241,6 @@
     </div>
 
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
-    <div id="remote-audio-bin" class="hidden" aria-hidden="true"></div>
 
     <script type="module" src="./js/app.js"></script>
   </body>

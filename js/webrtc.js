@@ -1,5 +1,18 @@
 import { APP_ID, RESOLUTION_PRESETS, TRYSTERO_VERSION, buildIceServers } from './config.js';
-import { mapMediaError } from './audio.js';
+
+function mapDisplayError(err) {
+  const name = err?.name || '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Permissão negada para compartilhar a tela.';
+  }
+  if (name === 'NotFoundError') {
+    return 'Nenhuma tela ou janela disponível para compartilhamento.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Não foi possível capturar a tela selecionada.';
+  }
+  return `Erro ao compartilhar tela: ${err?.message || 'falha desconhecida'}.`;
+}
 
 export class P2PClient {
   constructor(callbacks) {
@@ -9,7 +22,6 @@ export class P2PClient {
     this.selfId = null;
     this.nickname = 'Shinobi';
 
-    this.voiceStream = null;
     this.screenStream = null;
     this.screenOptions = {
       resolution: '1080p',
@@ -18,10 +30,8 @@ export class P2PClient {
     };
 
     this.profileAction = null;
-    this.voiceStateAction = null;
     this.screenStateAction = null;
 
-    this.selfVoiceState = { muted: false, deafened: false };
     this.peerStates = new Map();
     this.seenStreams = new Map();
     this.iceMonitorTimer = null;
@@ -52,14 +62,9 @@ export class P2PClient {
     );
 
     this.profileAction = this.room.makeAction('profile');
-    this.voiceStateAction = this.room.makeAction('voiceState');
     this.screenStateAction = this.room.makeAction('screenState');
 
     this.bindRoomEvents();
-
-    if (this.voiceStream) {
-      this.room.addStream(this.voiceStream, { metadata: { kind: 'voice' } });
-    }
 
     this.startIceMonitor();
     return this.selfId;
@@ -71,32 +76,20 @@ export class P2PClient {
     this.room.onPeerJoin = (peerId) => {
       this.peerStates.set(peerId, {
         nickname: `Peer-${peerId.slice(0, 4)}`,
-        muted: false,
-        deafened: false,
         sharing: false,
         iceStatus: 'connecting',
       });
       this.iceCheckingSince.set(peerId, Date.now());
 
       this.profileAction?.send({ nickname: this.nickname }, { target: peerId });
-      this.voiceStateAction?.send(this.selfVoiceState, { target: peerId });
       this.screenStateAction?.send({ sharing: Boolean(this.screenStream) }, { target: peerId });
 
-      if (this.voiceStream) {
-        this.room.addStream(this.voiceStream, { target: peerId, metadata: { kind: 'voice' } });
-      }
       if (this.screenStream) {
-        setTimeout(async () => {
-          if (!this.room || !this.screenStream || !this.peerStates.has(peerId)) return;
-          try {
-            await Promise.all(
-              this.room.addStream(this.screenStream, { target: peerId, metadata: { kind: 'screen' } })
-            );
-            await this.applyScreenBitrateToPeer(peerId);
-          } catch {
-            // Ignore if peer disconnected before staggered screen send
-          }
-        }, 600);
+        Promise.all(
+          this.room.addStream(this.screenStream, { target: peerId, metadata: { kind: 'screen' } })
+        )
+          .then(() => this.applyScreenBitrateToPeer(peerId))
+          .catch(() => {});
       }
 
       const pc = this.room.getPeers()[peerId];
@@ -133,17 +126,6 @@ export class P2PClient {
       this.callbacks.onPeerMeta?.(peerId, next);
     };
 
-    this.voiceStateAction.onMessage = (data, { peerId }) => {
-      const current = this.peerStates.get(peerId) || {};
-      const next = {
-        ...current,
-        muted: Boolean(data?.muted),
-        deafened: Boolean(data?.deafened),
-      };
-      this.peerStates.set(peerId, next);
-      this.callbacks.onPeerMeta?.(peerId, next);
-    };
-
     this.screenStateAction.onMessage = (data, { peerId }) => {
       const sharing = Boolean(data?.sharing);
       const current = this.peerStates.get(peerId) || {};
@@ -156,49 +138,9 @@ export class P2PClient {
     };
   }
 
-  setVoiceStream(stream) {
-    this.voiceStream = stream;
-    if (this.room && stream) {
-      this.room.addStream(stream, { metadata: { kind: 'voice' } });
-    }
-  }
-
-  async replaceMicTrack(newStream) {
-    const newTrack = newStream.getAudioTracks()[0];
-    const oldTrack = this.voiceStream?.getAudioTracks()[0];
-
-    if (this.voiceStream) {
-      this.voiceStream.getTracks().forEach((t) => t.stop());
-    }
-    this.voiceStream = newStream;
-
-    if (newTrack) {
-      newTrack.enabled = !this.selfVoiceState.muted && !this.selfVoiceState.deafened;
-    }
-
-    if (this.room && oldTrack && newTrack) {
-      try {
-        await Promise.all(this.room.replaceTrack(oldTrack, newTrack));
-      } catch {
-        this.room.addStream(newStream, { metadata: { kind: 'voice' } });
-      }
-    } else if (this.room && newStream) {
-      this.room.addStream(newStream, { metadata: { kind: 'voice' } });
-    }
-  }
-
   updateNickname(nickname) {
     this.nickname = nickname;
     this.profileAction?.send({ nickname });
-  }
-
-  setSelfVoiceState(muted, deafened) {
-    this.selfVoiceState = { muted, deafened };
-    const track = this.voiceStream?.getAudioTracks()[0];
-    if (track) {
-      track.enabled = !muted && !deafened;
-    }
-    this.voiceStateAction?.send(this.selfVoiceState);
   }
 
   async startScreenShare(options) {
@@ -225,7 +167,7 @@ export class P2PClient {
         },
       });
     } catch (err) {
-      throw new Error(mapMediaError(err, 'compartilhamento de tela'));
+      throw new Error(mapDisplayError(err));
     }
 
     const videoTrack = stream.getVideoTracks()[0];
@@ -406,11 +348,6 @@ export class P2PClient {
     this.stopIceMonitor();
     this.stopScreenShare();
 
-    if (this.voiceStream) {
-      this.voiceStream.getTracks().forEach((t) => t.stop());
-      this.voiceStream = null;
-    }
-
     if (this.room) {
       const peers = this.room.getPeers();
       try {
@@ -436,28 +373,24 @@ export class P2PClient {
 
   handleRemoteStream(peerId, stream) {
     if (!stream) return;
-    const hasVideo = stream.getVideoTracks().length > 0;
-    const kind = hasVideo ? 'screen' : 'voice';
-    const key = `${stream.id}:${kind}`;
+    if (stream.getVideoTracks().length === 0) return;
 
     let seen = this.seenStreams.get(peerId);
     if (!seen) {
       seen = new Set();
       this.seenStreams.set(peerId, seen);
     }
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (seen.has(stream.id)) return;
+    seen.add(stream.id);
 
-    this.callbacks.onPeerStream?.(peerId, stream, kind);
+    this.callbacks.onPeerStream?.(peerId, stream);
 
-    if (hasVideo) {
-      const videoTrack = stream.getVideoTracks()[0];
-      if (videoTrack) {
-        videoTrack.addEventListener('ended', () => {
-          seen.delete(key);
-          this.callbacks.onPeerScreenEnded?.(peerId, stream.id);
-        });
-      }
+    const videoTrack = stream.getVideoTracks()[0];
+    if (videoTrack) {
+      videoTrack.addEventListener('ended', () => {
+        seen.delete(stream.id);
+        this.callbacks.onPeerScreenEnded?.(peerId, stream.id);
+      });
     }
   }
 }

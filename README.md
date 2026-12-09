@@ -1,6 +1,6 @@
-# NKN Voice
+# NKN Tela
 
-Aplicativo web estático de transmissão de tela e voz P2P (WebRTC Mesh) para grupos pequenos (2 a 5 amigos), feito para rodar 100% no navegador sem backend próprio, usando `trystero` para signaling serverless.
+Aplicativo web estático de transmissão de tela P2P (WebRTC Mesh) para grupos pequenos (2 a 5 amigos), feito para rodar 100% no navegador sem backend próprio, usando `trystero` para signaling serverless.
 
 ## Como rodar localmente
 
@@ -28,7 +28,7 @@ Abra `http://localhost:8080` (ou a porta exibida) no navegador.
 - Ao abrir o site (ou um link como `/#minha-sala`), você já entra direto na sala sem tela de login.
 - Clique em **Copiar Link** para enviar o convite direto aos amigos.
 - Edite seu apelido ou o nome da sala diretamente no cabeçalho.
-- Use o dock inferior para mutar microfone, silenciar áudio geral, trocar o microfone ou compartilhar a tela (720p, 1080p, 1440p; 30fps ou 60fps; 2.5, 6 ou 10 Mbps).
+- Use o dock inferior para compartilhar a tela com áudio do sistema/aba (720p, 1080p, 1440p; 30fps ou 60fps; 2.5, 6 ou 10 Mbps).
 
 ## Servidor TURN gratuito (NAT restrito / CGNAT)
 

@@ -64,9 +64,6 @@ export class UI {
       participantCount: document.getElementById('participant-count'),
       participantsList: document.getElementById('participants-list'),
 
-      micBtn: document.getElementById('mic-btn'),
-      deafenBtn: document.getElementById('deafen-btn'),
-      micSelect: document.getElementById('mic-select'),
       screenBtn: document.getElementById('screen-btn'),
       resSelect: document.getElementById('res-select'),
       fpsSelect: document.getElementById('fps-select'),
@@ -83,15 +80,10 @@ export class UI {
       turnPassInput: document.getElementById('turn-pass-input'),
 
       toastContainer: document.getElementById('toast-container'),
-      remoteAudioBin: document.getElementById('remote-audio-bin'),
     };
 
-    this.audioElements = new Map();
-    this.peerVolumes = new Map();
-    this.isDeafened = false;
     this.screenMuted = false;
     this.screenVolumeValue = 1;
-    this.onPeerVolumeChange = null;
     this.onSelectStageStream = null;
 
     this.el.stageVideo.addEventListener('click', () => {
@@ -114,11 +106,6 @@ export class UI {
   }
 
   resumeAllAudio() {
-    for (const audio of this.audioElements.values()) {
-      if (audio.paused) {
-        audio.play().catch(() => {});
-      }
-    }
     if (this.el.stageVideo.srcObject && this.el.stageVideo.paused) {
       this.el.stageVideo.play().catch(() => {});
     }
@@ -163,89 +150,16 @@ export class UI {
     };
   }
 
-  populateMicDevices(devices, activeDeviceId) {
-    const select = this.el.micSelect;
-    select.innerHTML = '';
-    if (devices.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Microfone padrão';
-      select.appendChild(opt);
-      return;
-    }
-    devices.forEach((device, idx) => {
-      const opt = document.createElement('option');
-      opt.value = device.deviceId;
-      opt.textContent = device.label || `Microfone ${idx + 1}`;
-      if (device.deviceId === activeDeviceId) opt.selected = true;
-      select.appendChild(opt);
-    });
-  }
-
-  updateVoiceControls(muted, deafened) {
-    this.isDeafened = deafened;
-    this.el.micBtn.textContent = muted ? 'Microfone Mutado' : 'Microfone Ativo';
-    this.el.micBtn.classList.toggle('is-active-danger', muted);
-
-    this.el.deafenBtn.textContent = deafened ? 'Áudio Silenciado' : 'Ouvindo';
-    this.el.deafenBtn.classList.toggle('is-active-gold', deafened);
-
-    for (const audio of this.audioElements.values()) {
-      audio.muted = deafened;
-    }
-    this.syncStageAudio();
-  }
-
   updateScreenButton(isSharing) {
     this.el.screenBtn.textContent = isSharing ? 'Parar Compartilhamento' : 'Compartilhar Tela';
     this.el.screenBtn.classList.toggle('btn-gold', isSharing);
     this.el.screenBtn.classList.toggle('btn-crimson', !isSharing);
   }
 
-  attachPeerAudio(peerId, stream) {
-    let audio = this.audioElements.get(peerId);
-    if (!audio) {
-      audio = document.createElement('audio');
-      audio.autoplay = true;
-      audio.playsInline = true;
-      audio.dataset.peerId = peerId;
-      this.el.remoteAudioBin.appendChild(audio);
-      this.audioElements.set(peerId, audio);
-    }
-    audio.srcObject = stream;
-    const vol = this.peerVolumes.get(peerId) ?? 1;
-    audio.volume = vol;
-    audio.muted = this.isDeafened;
-    audio.play().catch(() => {
-      const unlock = () => {
-        this.resumeAllAudio();
-        window.removeEventListener('pointerdown', unlock);
-      };
-      window.addEventListener('pointerdown', unlock, { once: true });
-    });
-  }
-
-  removePeerAudio(peerId) {
-    const audio = this.audioElements.get(peerId);
-    if (!audio) return;
-    audio.srcObject = null;
-    audio.remove();
-    this.audioElements.delete(peerId);
-  }
-
-  setPeerVolume(peerId, volume01) {
-    const clamped = Math.max(0, Math.min(1, volume01));
-    this.peerVolumes.set(peerId, clamped);
-    const audio = this.audioElements.get(peerId);
-    if (audio) {
-      audio.volume = clamped;
-    }
-  }
-
   syncStageAudio() {
     const video = this.el.stageVideo;
     const isLocal = video.dataset.isLocal === 'true';
-    video.muted = isLocal || this.isDeafened || this.screenMuted;
+    video.muted = isLocal || this.screenMuted;
     video.volume = this.screenVolumeValue;
     this.el.screenMuteBtn.textContent = this.screenMuted ? 'Tela Muda' : 'Som Tela';
     this.el.screenMuteBtn.classList.toggle('is-active-danger', this.screenMuted);
@@ -360,16 +274,12 @@ export class UI {
     card.dataset.participantId = p.id;
 
     const status = iceLabel(p.iceStatus);
-    const volPercent = Math.round((this.peerVolumes.get(p.id) ?? 1) * 100);
-
     const badges = [];
     if (!p.isSelf) {
       badges.push(`<span class="mini-badge ${status.cls}">${status.text}</span>`);
     } else {
       badges.push('<span class="mini-badge badge-direct">Local</span>');
     }
-    if (p.muted) badges.push('<span class="mini-badge">Mutado</span>');
-    if (p.deafened) badges.push('<span class="mini-badge">Surdo</span>');
     if (p.sharing) badges.push('<span class="mini-badge badge-screen">Tela</span>');
 
     card.innerHTML = `
@@ -382,40 +292,9 @@ export class UI {
           <div class="participant-badges">${badges.join('')}</div>
         </div>
       </div>
-      <div class="level-meter"><div class="level-meter-fill"></div></div>
-      ${
-        p.isSelf
-          ? ''
-          : `<div class="participant-volume-row">
-               <span>Vol</span>
-               <input type="range" min="0" max="100" value="${volPercent}" class="nkn-range peer-vol-slider" aria-label="Volume de ${escapeHtml(p.name)}" />
-               <span class="font-mono vol-val">${volPercent}%</span>
-             </div>`
-      }
     `;
 
-    if (!p.isSelf) {
-      const slider = card.querySelector('.peer-vol-slider');
-      const valLabel = card.querySelector('.vol-val');
-      slider?.addEventListener('input', (e) => {
-        const pct = Number(e.target.value);
-        valLabel.textContent = `${pct}%`;
-        this.setPeerVolume(p.id, pct / 100);
-        this.onPeerVolumeChange?.(p.id, pct / 100);
-      });
-    }
-
     return card;
-  }
-
-  updateSpeakingIndicator(id, isSpeaking, level) {
-    const card = this.el.participantsList.querySelector(`[data-participant-id="${id}"]`);
-    if (!card) return;
-    card.classList.toggle('is-speaking', isSpeaking);
-    const fill = card.querySelector('.level-meter-fill');
-    if (fill) {
-      fill.style.width = `${Math.round(level * 100)}%`;
-    }
   }
 
   updateConnectionSummary(peerStates) {

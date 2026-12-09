@@ -867,7 +867,7 @@ textarea:focus,
 .control-dock {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 0.75rem;
   padding: 0.65rem 1rem;
   background: rgba(11, 13, 18, 0.96);

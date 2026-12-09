@@ -6,21 +6,14 @@ import {
   saveNickname,
   saveSettings,
 } from './config.js';
-import { VoiceActivityMonitor, acquireMicStream, listAudioInputs, mapMediaError } from './audio.js';
 import { P2PClient } from './webrtc.js';
 import { UI } from './ui.js';
 
 const ui = new UI();
-const voiceMonitor = new VoiceActivityMonitor((id, isSpeaking, level) => {
-  ui.updateSpeakingIndicator(id, isSpeaking, level);
-});
 
 let settings = loadSettings();
 let currentRoomId = null;
 let currentNickname = loadNickname() || `Shinobi-${Math.floor(10 + Math.random() * 89)}`;
-let isMuted = false;
-let isDeafened = false;
-let activeMicDeviceId = '';
 
 // Map<key, { stream, label, isLocal, peerId }>
 const stageStreams = new Map();
@@ -32,8 +25,6 @@ const p2p = new P2PClient({
     ui.updateConnectionSummary(p2p.peerStates);
   },
   onPeerLeave: (peerId) => {
-    voiceMonitor.remove(peerId);
-    ui.removePeerAudio(peerId);
     removePeerScreen(peerId);
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
@@ -42,22 +33,17 @@ const p2p = new P2PClient({
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
   },
-  onPeerStream: (peerId, stream, kind) => {
-    if (kind === 'screen') {
-      const peerName = p2p.peerStates.get(peerId)?.nickname || `Peer-${peerId.slice(0, 4)}`;
-      const key = `screen:${peerId}`;
-      stageStreams.set(key, {
-        stream,
-        label: `Tela de ${peerName}`,
-        isLocal: false,
-        peerId,
-      });
-      if (!activeStageKey) activeStageKey = key;
-      ui.renderStage(stageStreams, activeStageKey);
-    } else {
-      ui.attachPeerAudio(peerId, stream);
-      voiceMonitor.attach(peerId, stream);
-    }
+  onPeerStream: (peerId, stream) => {
+    const peerName = p2p.peerStates.get(peerId)?.nickname || `Peer-${peerId.slice(0, 4)}`;
+    const key = `screen:${peerId}`;
+    stageStreams.set(key, {
+      stream,
+      label: `Tela de ${peerName}`,
+      isLocal: false,
+      peerId,
+    });
+    if (!activeStageKey) activeStageKey = key;
+    ui.renderStage(stageStreams, activeStageKey);
   },
   onPeerScreenEnded: (peerId) => {
     removePeerScreen(peerId);
@@ -107,39 +93,10 @@ function refreshParticipants() {
   ui.renderParticipants(
     {
       nickname: currentNickname,
-      muted: isMuted,
-      deafened: isDeafened,
       sharing: Boolean(p2p.screenStream),
     },
     p2p.peerStates
   );
-}
-
-async function refreshMicList() {
-  try {
-    const devices = await listAudioInputs();
-    ui.populateMicDevices(devices, activeMicDeviceId);
-  } catch {
-    // Ignore device enumeration errors
-  }
-}
-
-async function ensureMicStream() {
-  if (p2p.voiceStream) return true;
-  try {
-    const micStream = await acquireMicStream(activeMicDeviceId);
-    const track = micStream.getAudioTracks()[0];
-    if (track?.getSettings) {
-      activeMicDeviceId = track.getSettings().deviceId || '';
-    }
-    p2p.setVoiceStream(micStream);
-    voiceMonitor.attach('self', micStream);
-    await refreshMicList();
-    return true;
-  } catch (err) {
-    ui.showAlert(mapMediaError(err, 'microfone'), false);
-    return false;
-  }
 }
 
 async function enterRoom(roomSlug) {
@@ -156,12 +113,9 @@ async function enterRoom(roomSlug) {
     window.history.replaceState(null, '', `#${cleanRoom}`);
   }
 
-  await ensureMicStream();
-
   try {
     currentRoomId = cleanRoom;
     await p2p.join(cleanRoom, currentNickname, settings);
-    ui.updateVoiceControls(isMuted, isDeafened);
     ui.updateScreenButton(Boolean(p2p.screenStream));
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
@@ -235,40 +189,6 @@ function initEventListeners() {
 
   ui.el.copyLinkBtn.addEventListener('click', copyInvite);
   ui.el.emptyCopyBtn.addEventListener('click', copyInvite);
-
-  // Voice controls
-  ui.el.micBtn.addEventListener('click', async () => {
-    if (!p2p.voiceStream) {
-      const ok = await ensureMicStream();
-      if (!ok) return;
-      isMuted = false;
-    } else {
-      isMuted = !isMuted;
-    }
-    p2p.setSelfVoiceState(isMuted, isDeafened);
-    ui.updateVoiceControls(isMuted, isDeafened);
-    refreshParticipants();
-  });
-
-  ui.el.deafenBtn.addEventListener('click', () => {
-    isDeafened = !isDeafened;
-    p2p.setSelfVoiceState(isMuted, isDeafened);
-    ui.updateVoiceControls(isMuted, isDeafened);
-    refreshParticipants();
-  });
-
-  ui.el.micSelect.addEventListener('change', async (e) => {
-    const deviceId = e.target.value;
-    try {
-      const nextStream = await acquireMicStream(deviceId);
-      activeMicDeviceId = deviceId;
-      await p2p.replaceMicTrack(nextStream);
-      voiceMonitor.attach('self', nextStream);
-      ui.showToast('Microfone alterado.', 'gold');
-    } catch (err) {
-      ui.showAlert(mapMediaError(err, 'microfone'), false);
-    }
-  });
 
   // Screen share controls
   const toggleScreenShare = async () => {
@@ -366,11 +286,8 @@ function initEventListeners() {
     }
   });
 
-  navigator.mediaDevices?.addEventListener?.('devicechange', refreshMicList);
-
   const cleanupOnUnload = () => {
     p2p.leave();
-    voiceMonitor.destroy();
   };
   window.addEventListener('beforeunload', cleanupOnUnload);
   window.addEventListener('pagehide', cleanupOnUnload);
