@@ -15,79 +15,8 @@
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body class="bg-sumi-dark">
-    <!-- LOBBY VIEW -->
-    <main id="lobby-view" class="lobby-shell">
-      <div class="lobby-card sumi-glass crimson-glow">
-        <div class="lobby-brand">
-          <div class="seal-badge" aria-hidden="true">
-            <span class="font-kanji">声</span>
-          </div>
-          <div class="brand-text">
-            <div class="brand-title-row">
-              <h1 class="font-display">NKN VOICE</h1>
-              <span class="tag-pill">P2P</span>
-            </div>
-            <p class="brand-subtitle">Voz e Tela Serverless para Grupos Pequenos</p>
-          </div>
-        </div>
-
-        <form id="lobby-form" class="lobby-form" autocomplete="off">
-          <div class="field-group">
-            <label for="nickname-input">Apelido</label>
-            <input
-              id="nickname-input"
-              type="text"
-              maxlength="24"
-              placeholder="Ex: Shinobi"
-              required
-            />
-          </div>
-
-          <div class="field-group">
-            <label for="room-input">Sala (URL Hash)</label>
-            <div class="input-with-action">
-              <input
-                id="room-input"
-                type="text"
-                maxlength="40"
-                placeholder="minha-sala"
-                required
-              />
-              <button
-                type="button"
-                id="random-room-btn"
-                class="btn btn-ghost btn-sm"
-                title="Gerar nome de sala aleatório"
-              >
-                Gerar
-              </button>
-            </div>
-          </div>
-
-          <div class="lobby-actions">
-            <button type="submit" id="join-btn" class="btn btn-crimson btn-lg">
-              Entrar na Sala
-            </button>
-            <button
-              type="button"
-              id="lobby-settings-btn"
-              class="btn btn-ghost"
-              title="Configurações de Rede (ICE / TURN)"
-            >
-              Configurar ICE / TURN
-            </button>
-          </div>
-        </form>
-
-        <footer class="lobby-footer">
-          <span>WebRTC Mesh direto entre navegadores (2 a 5 pessoas)</span>
-          <span>STUN Google &amp; Cloudflare ativos por padrão</span>
-        </footer>
-      </div>
-    </main>
-
-    <!-- ROOM VIEW -->
-    <div id="room-view" class="room-shell hidden">
+    <!-- ROOM VIEW (DIRECT ENTRY) -->
+    <div id="room-view" class="room-shell">
       <header class="nkn-header">
         <div class="header-left">
           <div class="seal-badge seal-sm" aria-hidden="true">
@@ -97,24 +26,38 @@
             <span class="font-display header-title">NKN VOICE</span>
             <span class="tag-pill">P2P</span>
           </div>
-          <div class="room-badge" title="Código da sala atual">
+          <div class="room-badge" title="Sala atual (edite e pressione Enter para trocar)">
             <span class="room-badge-label">SALA</span>
-            <span id="room-badge" class="room-badge-code font-mono">---</span>
+            <input
+              id="room-input-inline"
+              type="text"
+              maxlength="40"
+              class="inline-header-input inline-room-input font-mono"
+              aria-label="Nome da sala"
+            />
           </div>
-          <button type="button" id="copy-link-btn" class="btn btn-ghost btn-sm">
-            Copiar Convite
+          <button type="button" id="copy-link-btn" class="btn btn-crimson btn-sm">
+            Copiar Link
+          </button>
+          <button type="button" id="new-room-btn" class="btn btn-ghost btn-sm">
+            Nova Sala
           </button>
         </div>
 
         <div class="header-right">
+          <input
+            id="nickname-input-inline"
+            type="text"
+            maxlength="24"
+            placeholder="Seu apelido"
+            class="inline-header-input inline-nick-input"
+            aria-label="Seu apelido"
+          />
           <span id="connection-summary" class="status-pill status-connecting">
             Aguardando pares
           </span>
           <button type="button" id="room-settings-btn" class="btn btn-ghost btn-sm">
             ICE / TURN
-          </button>
-          <button type="button" id="leave-btn" class="btn btn-danger-outline btn-sm">
-            Sair
           </button>
         </div>
       </header>
@@ -138,6 +81,9 @@
 
           <div id="stage-video-wrap" class="stage-video-wrap">
             <video id="stage-video" autoplay playsinline></video>
+            <button type="button" id="unmute-overlay-btn" class="btn btn-gold unmute-overlay hidden">
+              Clique para ativar o áudio da tela
+            </button>
             <div id="stage-empty" class="stage-empty">
               <div class="stage-empty-seal font-kanji">忍</div>
               <h2>Nenhuma tela compartilhada</h2>

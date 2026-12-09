@@ -31,20 +31,13 @@ function iceLabel(status) {
 export class UI {
   constructor() {
     this.el = {
-      lobbyView: document.getElementById('lobby-view'),
       roomView: document.getElementById('room-view'),
-      lobbyForm: document.getElementById('lobby-form'),
-      nicknameInput: document.getElementById('nickname-input'),
-      roomInput: document.getElementById('room-input'),
-      randomRoomBtn: document.getElementById('random-room-btn'),
-      joinBtn: document.getElementById('join-btn'),
-      lobbySettingsBtn: document.getElementById('lobby-settings-btn'),
-
-      roomBadge: document.getElementById('room-badge'),
+      roomInputInline: document.getElementById('room-input-inline'),
       copyLinkBtn: document.getElementById('copy-link-btn'),
+      newRoomBtn: document.getElementById('new-room-btn'),
+      nicknameInputInline: document.getElementById('nickname-input-inline'),
       connectionSummary: document.getElementById('connection-summary'),
       roomSettingsBtn: document.getElementById('room-settings-btn'),
-      leaveBtn: document.getElementById('leave-btn'),
 
       alertBanner: document.getElementById('alert-banner'),
       alertMessage: document.getElementById('alert-message'),
@@ -56,6 +49,7 @@ export class UI {
       streamTabs: document.getElementById('stream-tabs'),
       stageVideoWrap: document.getElementById('stage-video-wrap'),
       stageVideo: document.getElementById('stage-video'),
+      unmuteOverlayBtn: document.getElementById('unmute-overlay-btn'),
       stageEmpty: document.getElementById('stage-empty'),
       emptyShareBtn: document.getElementById('empty-share-btn'),
       emptyCopyBtn: document.getElementById('empty-copy-btn'),
@@ -107,20 +101,27 @@ export class UI {
     });
   }
 
-  showLobby() {
-    this.el.roomView.classList.add('hidden');
-    this.el.lobbyView.classList.remove('hidden');
+  setRoomCode(roomId) {
+    this.el.roomInputInline.value = roomId;
   }
 
-  showRoom(roomId) {
-    this.el.lobbyView.classList.add('hidden');
-    this.el.roomView.classList.remove('hidden');
-    this.el.roomBadge.textContent = roomId.toUpperCase();
+  setNickname(name) {
+    this.el.nicknameInputInline.value = name;
   }
 
-  setJoining(isJoining) {
-    this.el.joinBtn.disabled = isJoining;
-    this.el.joinBtn.textContent = isJoining ? 'Conectando...' : 'Entrar na Sala';
+  setUnmuteOverlayVisible(visible) {
+    this.el.unmuteOverlayBtn.classList.toggle('hidden', !visible);
+  }
+
+  resumeAllAudio() {
+    for (const audio of this.audioElements.values()) {
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      }
+    }
+    if (this.el.stageVideo.srcObject && this.el.stageVideo.paused) {
+      this.el.stageVideo.play().catch(() => {});
+    }
   }
 
   showToast(message, variant = 'crimson') {
@@ -216,7 +217,11 @@ export class UI {
     audio.volume = vol;
     audio.muted = this.isDeafened;
     audio.play().catch(() => {
-      this.showAlert('O navegador bloqueou a reprodução automática de áudio. Clique na página para liberar.', false);
+      const unlock = () => {
+        this.resumeAllAudio();
+        window.removeEventListener('pointerdown', unlock);
+      };
+      window.addEventListener('pointerdown', unlock, { once: true });
     });
   }
 
@@ -255,6 +260,7 @@ export class UI {
       tabs.classList.add('hidden');
       this.el.stageVideo.srcObject = null;
       this.el.stageVideo.dataset.isLocal = 'false';
+      this.setUnmuteOverlayVisible(false);
       this.el.stageEmpty.classList.remove('hidden');
       this.el.stageToolbar.classList.add('hidden');
       this.el.stageStats.textContent = '---';
@@ -289,7 +295,7 @@ export class UI {
           this.screenMuted = true;
           this.syncStageAudio();
           this.el.stageVideo.play().catch(() => {});
-          this.showToast('Vídeo iniciado sem som (política do navegador). Clique em "Tela Muda" para ativar o áudio.', 'gold');
+          this.setUnmuteOverlayVisible(true);
         }
       });
     } else {

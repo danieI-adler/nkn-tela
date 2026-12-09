@@ -25,8 +25,9 @@ Abra `http://localhost:8080` (ou a porta exibida) no navegador.
 
 ## Como usar
 
-- Acesse a URL com o hash da sala (exemplo: `/#minha-sala`) ou digite o nome da sala na tela inicial.
-- Clique em **Copiar Convite** para enviar o link direto aos amigos.
+- Ao abrir o site (ou um link como `/#minha-sala`), você já entra direto na sala sem tela de login.
+- Clique em **Copiar Link** para enviar o convite direto aos amigos.
+- Edite seu apelido ou o nome da sala diretamente no cabeçalho.
 - Use o dock inferior para mutar microfone, silenciar áudio geral, trocar o microfone ou compartilhar a tela (720p, 1080p, 1440p; 30fps ou 60fps; 2.5, 6 ou 10 Mbps).
 
 ## Servidor TURN gratuito (NAT restrito / CGNAT)

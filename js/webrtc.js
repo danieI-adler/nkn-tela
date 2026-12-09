@@ -105,6 +105,11 @@ export class P2PClient {
           const stream = e.streams?.[0] || new MediaStream([e.track]);
           this.handleRemoteStream(peerId, stream);
         });
+        pc.getReceivers().forEach((receiver) => {
+          if (receiver.track && receiver.track.readyState === 'live') {
+            this.handleRemoteStream(peerId, new MediaStream([receiver.track]));
+          }
+        });
       }
 
       this.callbacks.onPeerJoin?.(peerId, this.peerStates.get(peerId));
@@ -180,6 +185,11 @@ export class P2PClient {
     } else if (this.room && newStream) {
       this.room.addStream(newStream, { metadata: { kind: 'voice' } });
     }
+  }
+
+  updateNickname(nickname) {
+    this.nickname = nickname;
+    this.profileAction?.send({ nickname });
   }
 
   setSelfVoiceState(muted, deafened) {

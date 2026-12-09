@@ -17,7 +17,7 @@ const voiceMonitor = new VoiceActivityMonitor((id, isSpeaking, level) => {
 
 let settings = loadSettings();
 let currentRoomId = null;
-let currentNickname = loadNickname() || 'Shinobi';
+let currentNickname = loadNickname() || `Shinobi-${Math.floor(10 + Math.random() * 89)}`;
 let isMuted = false;
 let isDeafened = false;
 let activeMicDeviceId = '';
@@ -87,7 +87,7 @@ const p2p = new P2PClient({
   },
   onIceFailure: () => {
     ui.showAlert(
-      'Conexão P2P bloqueada por NAT restrito/CGNAT. Configure um servidor TURN gratuito nas configurações.',
+      'Conexão P2P bloqueada por NAT restrito/CGNAT. Configure um servidor TURN gratuito em ICE / TURN.',
       true
     );
   },
@@ -124,18 +124,8 @@ async function refreshMicList() {
   }
 }
 
-async function enterRoom(roomSlug, nickname) {
-  const cleanRoom = sanitizeRoomSlug(roomSlug);
-  if (!cleanRoom) {
-    ui.showToast('Informe um nome de sala válido.');
-    return;
-  }
-
-  currentNickname = nickname.trim() || 'Shinobi';
-  saveNickname(currentNickname);
-  ui.setJoining(true);
-  ui.hideAlert();
-
+async function ensureMicStream() {
+  if (p2p.voiceStream) return true;
   try {
     const micStream = await acquireMicStream(activeMicDeviceId);
     const track = micStream.getAudioTracks()[0];
@@ -145,40 +135,40 @@ async function enterRoom(roomSlug, nickname) {
     p2p.setVoiceStream(micStream);
     voiceMonitor.attach('self', micStream);
     await refreshMicList();
+    return true;
   } catch (err) {
     ui.showAlert(mapMediaError(err, 'microfone'), false);
+    return false;
   }
+}
+
+async function enterRoom(roomSlug) {
+  const cleanRoom = sanitizeRoomSlug(roomSlug) || generateRoomSlug();
+  if (cleanRoom === currentRoomId && p2p.room) return;
+
+  stageStreams.clear();
+  activeStageKey = null;
+  ui.hideAlert();
+  ui.setRoomCode(cleanRoom);
+  ui.setNickname(currentNickname);
+
+  if (window.location.hash !== `#${cleanRoom}`) {
+    window.history.replaceState(null, '', `#${cleanRoom}`);
+  }
+
+  await ensureMicStream();
 
   try {
     currentRoomId = cleanRoom;
-    if (window.location.hash !== `#${cleanRoom}`) {
-      window.history.replaceState(null, '', `#${cleanRoom}`);
-    }
-
     await p2p.join(cleanRoom, currentNickname, settings);
-    ui.showRoom(cleanRoom);
     ui.updateVoiceControls(isMuted, isDeafened);
-    ui.updateScreenButton(false);
+    ui.updateScreenButton(Boolean(p2p.screenStream));
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
     ui.renderStage(stageStreams, activeStageKey);
   } catch (err) {
     ui.showToast(`Falha ao conectar na sala: ${err?.message || 'erro desconhecido'}`);
-  } finally {
-    ui.setJoining(false);
   }
-}
-
-async function leaveRoom() {
-  stageStreams.clear();
-  activeStageKey = null;
-  voiceMonitor.destroy();
-  await p2p.leave();
-  currentRoomId = null;
-  isMuted = false;
-  isDeafened = false;
-  ui.hideAlert();
-  ui.showLobby();
 }
 
 function getScreenQualityOptions() {
@@ -190,29 +180,54 @@ function getScreenQualityOptions() {
 }
 
 function initEventListeners() {
-  // Initial lobby values
-  ui.el.nicknameInput.value = currentNickname;
-  const hashRoom = sanitizeRoomSlug(window.location.hash);
-  ui.el.roomInput.value = hashRoom || generateRoomSlug();
+  const switchRoomFromInput = () => {
+    const slug = sanitizeRoomSlug(ui.el.roomInputInline.value);
+    if (!slug) {
+      ui.setRoomCode(currentRoomId || generateRoomSlug());
+      return;
+    }
+    if (slug !== currentRoomId) {
+      enterRoom(slug);
+    }
+  };
 
-  ui.el.randomRoomBtn.addEventListener('click', () => {
-    ui.el.roomInput.value = generateRoomSlug();
+  ui.el.roomInputInline.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      ui.el.roomInputInline.blur();
+      switchRoomFromInput();
+    }
+  });
+  ui.el.roomInputInline.addEventListener('change', switchRoomFromInput);
+
+  ui.el.newRoomBtn.addEventListener('click', () => {
+    enterRoom(generateRoomSlug());
+    ui.showToast('Nova sala criada.', 'gold');
   });
 
-  ui.el.lobbyForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    enterRoom(ui.el.roomInput.value, ui.el.nicknameInput.value);
-  });
+  const commitNickname = () => {
+    const next = ui.el.nicknameInputInline.value.trim() || currentNickname;
+    ui.el.nicknameInputInline.value = next;
+    if (next === currentNickname) return;
+    currentNickname = next;
+    saveNickname(currentNickname);
+    p2p.updateNickname(currentNickname);
+    refreshParticipants();
+  };
 
-  ui.el.leaveBtn.addEventListener('click', () => {
-    leaveRoom();
+  ui.el.nicknameInputInline.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      ui.el.nicknameInputInline.blur();
+    }
   });
+  ui.el.nicknameInputInline.addEventListener('blur', commitNickname);
 
   const copyInvite = async () => {
-    const url = `${window.location.origin}${window.location.pathname}#${currentRoomId || sanitizeRoomSlug(ui.el.roomInput.value)}`;
+    const url = `${window.location.origin}${window.location.pathname}#${currentRoomId}`;
     try {
       await navigator.clipboard.writeText(url);
-      ui.showToast('Link de convite copiado.', 'gold');
+      ui.showToast('Link da sala copiado.', 'gold');
     } catch {
       ui.showToast('Não foi possível copiar o link.');
     }
@@ -222,8 +237,14 @@ function initEventListeners() {
   ui.el.emptyCopyBtn.addEventListener('click', copyInvite);
 
   // Voice controls
-  ui.el.micBtn.addEventListener('click', () => {
-    isMuted = !isMuted;
+  ui.el.micBtn.addEventListener('click', async () => {
+    if (!p2p.voiceStream) {
+      const ok = await ensureMicStream();
+      if (!ok) return;
+      isMuted = false;
+    } else {
+      isMuted = !isMuted;
+    }
     p2p.setSelfVoiceState(isMuted, isDeafened);
     ui.updateVoiceControls(isMuted, isDeafened);
     refreshParticipants();
@@ -281,9 +302,17 @@ function initEventListeners() {
   ui.el.stageVideo.addEventListener('loadedmetadata', () => ui.updateStageStats());
   ui.el.stageVideo.addEventListener('resize', () => ui.updateStageStats());
 
+  ui.el.unmuteOverlayBtn.addEventListener('click', () => {
+    ui.screenMuted = false;
+    ui.syncStageAudio();
+    ui.setUnmuteOverlayVisible(false);
+    ui.resumeAllAudio();
+  });
+
   ui.el.screenMuteBtn.addEventListener('click', () => {
     ui.screenMuted = !ui.screenMuted;
     ui.syncStageAudio();
+    if (!ui.screenMuted) ui.setUnmuteOverlayVisible(false);
   });
 
   ui.el.screenVolume.addEventListener('input', (e) => {
@@ -309,7 +338,6 @@ function initEventListeners() {
   ui.el.alertTurnBtn.addEventListener('click', () => ui.openSettings(settings));
 
   // Settings modal
-  ui.el.lobbySettingsBtn.addEventListener('click', () => ui.openSettings(settings));
   ui.el.roomSettingsBtn.addEventListener('click', () => ui.openSettings(settings));
   ui.el.settingsCloseBtn.addEventListener('click', () => ui.closeSettings());
   ui.el.settingsCancelBtn.addEventListener('click', () => ui.closeSettings());
@@ -320,18 +348,21 @@ function initEventListeners() {
     ui.el.turnPassInput.value = '';
   });
 
-  ui.el.settingsForm.addEventListener('submit', (e) => {
+  ui.el.settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     settings = saveSettings(ui.readSettingsForm());
     ui.closeSettings();
-    ui.showToast('Configurações de rede salvas.', 'gold');
+    ui.showToast('Configurações salvas. Reconectando...', 'gold');
+    const targetRoom = currentRoomId || generateRoomSlug();
+    currentRoomId = null;
+    await enterRoom(targetRoom);
   });
 
   // Hash navigation & cleanup
   window.addEventListener('hashchange', () => {
     const slug = sanitizeRoomSlug(window.location.hash);
-    if (slug && !currentRoomId) {
-      ui.el.roomInput.value = slug;
+    if (slug && slug !== currentRoomId) {
+      enterRoom(slug);
     }
   });
 
@@ -346,3 +377,4 @@ function initEventListeners() {
 }
 
 initEventListeners();
+enterRoom(sanitizeRoomSlug(window.location.hash) || generateRoomSlug());
