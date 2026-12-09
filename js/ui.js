@@ -99,6 +99,12 @@ export class UI {
     this.screenVolumeValue = 1;
     this.onPeerVolumeChange = null;
     this.onSelectStageStream = null;
+
+    this.el.stageVideo.addEventListener('click', () => {
+      if (this.el.stageVideo.paused && this.el.stageVideo.srcObject) {
+        this.el.stageVideo.play().catch(() => {});
+      }
+    });
   }
 
   showLobby() {
@@ -278,7 +284,14 @@ export class UI {
       this.el.stageVideo.srcObject = active.stream;
       this.el.stageVideo.dataset.isLocal = active.isLocal ? 'true' : 'false';
       this.syncStageAudio();
-      this.el.stageVideo.play().catch(() => {});
+      this.el.stageVideo.play().catch(() => {
+        if (!this.screenMuted && !active.isLocal) {
+          this.screenMuted = true;
+          this.syncStageAudio();
+          this.el.stageVideo.play().catch(() => {});
+          this.showToast('Vídeo iniciado sem som (política do navegador). Clique em "Tela Muda" para ativar o áudio.', 'gold');
+        }
+      });
     } else {
       this.el.stageVideo.dataset.isLocal = active.isLocal ? 'true' : 'false';
       this.syncStageAudio();
