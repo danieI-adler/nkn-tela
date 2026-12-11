@@ -1,5 +1,6 @@
 export const APP_ID = 'nkn-voice-p2p-v1';
 export const TRYSTERO_VERSION = '0.25.4';
+export const DEFAULT_ROOM = 'nkn';
 
 export const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },

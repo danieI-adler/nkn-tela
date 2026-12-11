@@ -31,9 +31,12 @@ export class P2PClient {
 
     this.profileAction = null;
     this.screenStateAction = null;
+    this.requestScreenAction = null;
 
     this.peerStates = new Map();
     this.seenStreams = new Map();
+    this.sentScreenToPeers = new Set();
+    this.retryTimers = new Map();
     this.iceMonitorTimer = null;
     this.iceCheckingSince = new Map();
     this.iceFailureNotified = false;
@@ -63,6 +66,7 @@ export class P2PClient {
 
     this.profileAction = this.room.makeAction('profile');
     this.screenStateAction = this.room.makeAction('screenState');
+    this.requestScreenAction = this.room.makeAction('reqScreen');
 
     this.bindRoomEvents();
 
@@ -81,16 +85,8 @@ export class P2PClient {
       });
       this.iceCheckingSince.set(peerId, Date.now());
 
-      this.profileAction?.send({ nickname: this.nickname }, { target: peerId });
+      this.profileAction?.send({ nickname: this.nickname, ready: true }, { target: peerId });
       this.screenStateAction?.send({ sharing: Boolean(this.screenStream) }, { target: peerId });
-
-      if (this.screenStream) {
-        Promise.all(
-          this.room.addStream(this.screenStream, { target: peerId, metadata: { kind: 'screen' } })
-        )
-          .then(() => this.applyScreenBitrateToPeer(peerId))
-          .catch(() => {});
-      }
 
       const pc = this.room.getPeers()[peerId];
       if (pc) {
@@ -109,8 +105,10 @@ export class P2PClient {
     };
 
     this.room.onPeerLeave = (peerId) => {
+      this.clearRetryTimer(peerId);
       this.peerStates.delete(peerId);
       this.seenStreams.delete(peerId);
+      this.sentScreenToPeers.delete(peerId);
       this.iceCheckingSince.delete(peerId);
       this.callbacks.onPeerLeave?.(peerId);
     };
@@ -124,6 +122,15 @@ export class P2PClient {
       const next = { ...current, nickname: data?.nickname || `Peer-${peerId.slice(0, 4)}` };
       this.peerStates.set(peerId, next);
       this.callbacks.onPeerMeta?.(peerId, next);
+      if (data?.ready && this.screenStream) {
+        this.sendScreenToPeer(peerId);
+      }
+    };
+
+    this.requestScreenAction.onMessage = (_, { peerId }) => {
+      if (this.screenStream) {
+        this.sendScreenToPeer(peerId, true);
+      }
     };
 
     this.screenStateAction.onMessage = (data, { peerId }) => {
@@ -132,7 +139,11 @@ export class P2PClient {
       const next = { ...current, sharing };
       this.peerStates.set(peerId, next);
       this.callbacks.onPeerMeta?.(peerId, next);
-      if (!sharing) {
+      if (sharing) {
+        this.scheduleScreenRetry(peerId, 0);
+      } else {
+        this.clearRetryTimer(peerId);
+        this.seenStreams.delete(peerId);
         this.callbacks.onPeerScreenEnded?.(peerId);
       }
     };
@@ -181,10 +192,11 @@ export class P2PClient {
     }
 
     this.screenStream = stream;
+    this.sentScreenToPeers.clear();
     if (this.room) {
-      await Promise.all(this.room.addStream(stream, { metadata: { kind: 'screen' } }));
       this.screenStateAction?.send({ sharing: true });
-      await this.applyScreenParamsToAllPeers();
+      const peers = Object.keys(this.room.getPeers());
+      await Promise.all(peers.map((peerId) => this.sendScreenToPeer(peerId)));
     }
 
     this.callbacks.onLocalScreenChange?.(stream);
@@ -260,6 +272,7 @@ export class P2PClient {
     if (!this.screenStream) return;
     const stream = this.screenStream;
     this.screenStream = null;
+    this.sentScreenToPeers.clear();
 
     if (this.room) {
       try {
@@ -367,13 +380,91 @@ export class P2PClient {
 
     this.peerStates.clear();
     this.seenStreams.clear();
+    this.sentScreenToPeers.clear();
+    for (const timer of this.retryTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
     this.iceCheckingSince.clear();
     this.roomId = null;
   }
 
+  clearRetryTimer(peerId) {
+    const timer = this.retryTimers.get(peerId);
+    if (timer) {
+      clearTimeout(timer);
+      this.retryTimers.delete(peerId);
+    }
+  }
+
+  scheduleScreenRetry(peerId, attempt) {
+    this.clearRetryTimer(peerId);
+    if (attempt >= 3) return;
+    const seen = this.seenStreams.get(peerId);
+    if (seen && seen.size > 0) return;
+
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(peerId);
+      if (!this.room || !this.peerStates.has(peerId)) return;
+      const state = this.peerStates.get(peerId);
+      const currentSeen = this.seenStreams.get(peerId);
+      if (!state?.sharing || (currentSeen && currentSeen.size > 0)) return;
+      this.requestScreenAction?.send({ retry: attempt + 1 }, { target: peerId });
+      this.scheduleScreenRetry(peerId, attempt + 1);
+    }, 3500);
+    this.retryTimers.set(peerId, timer);
+  }
+
+  async waitForStableSignaling(pc, timeoutMs = 3000) {
+    const start = Date.now();
+    while (pc.signalingState !== 'stable' && Date.now() - start < timeoutMs) {
+      if (pc.connectionState === 'closed') return false;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return pc.signalingState === 'stable';
+  }
+
+  async sendScreenToPeer(peerId, forceResend = false) {
+    if (!this.room || !this.screenStream || !this.peerStates.has(peerId)) return;
+    if (!forceResend && this.sentScreenToPeers.has(peerId)) return;
+
+    const pc = this.room.getPeers()[peerId];
+    if (!pc) return;
+
+    await this.waitForStableSignaling(pc);
+    if (!this.room || !this.screenStream || !this.peerStates.has(peerId)) return;
+
+    try {
+      if (forceResend && this.sentScreenToPeers.has(peerId)) {
+        this.room.removeStream(this.screenStream, { target: peerId });
+        await new Promise((r) => setTimeout(r, 300));
+        await this.waitForStableSignaling(pc);
+      }
+      if (!this.room || !this.screenStream || !this.peerStates.has(peerId)) return;
+      await Promise.all(
+        this.room.addStream(this.screenStream, { target: peerId, metadata: { kind: 'screen' } })
+      );
+      this.sentScreenToPeers.add(peerId);
+      setTimeout(() => this.applyScreenBitrateToPeer(peerId), 300);
+    } catch {
+      // Ignore if peer disconnected mid-renegotiation
+    }
+  }
+
   handleRemoteStream(peerId, stream) {
     if (!stream) return;
-    if (stream.getVideoTracks().length === 0) return;
+    if (stream.getVideoTracks().length === 0) {
+      stream.addEventListener(
+        'addtrack',
+        () => {
+          this.handleRemoteStream(peerId, stream);
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    this.clearRetryTimer(peerId);
 
     let seen = this.seenStreams.get(peerId);
     if (!seen) {

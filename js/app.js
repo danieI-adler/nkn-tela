@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ROOM,
   generateRoomSlug,
   loadNickname,
   loadSettings,
@@ -29,7 +30,16 @@ const p2p = new P2PClient({
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
   },
-  onPeerMeta: () => {
+  onPeerMeta: (peerId, meta) => {
+    const key = `screen:${peerId}`;
+    if (stageStreams.has(key) && meta?.nickname) {
+      const item = stageStreams.get(key);
+      const nextLabel = `Tela de ${meta.nickname}`;
+      if (item.label !== nextLabel) {
+        item.label = nextLabel;
+        ui.renderStage(stageStreams, activeStageKey);
+      }
+    }
     refreshParticipants();
     ui.updateConnectionSummary(p2p.peerStates);
   },
@@ -294,4 +304,4 @@ function initEventListeners() {
 }
 
 initEventListeners();
-enterRoom(sanitizeRoomSlug(window.location.hash) || generateRoomSlug());
+enterRoom(sanitizeRoomSlug(window.location.hash) || DEFAULT_ROOM);
