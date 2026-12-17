@@ -34,12 +34,12 @@ export const BITRATE_PRESETS = {
   10000000: '10 Mbps',
 };
 
-const SETTINGS_KEY = 'nkn_tela_settings_v2';
+const SETTINGS_KEY = 'nkn_tela_settings_v3';
 const LEGACY_SETTINGS_KEY = 'nkn_voice_settings_v1';
 const NICKNAME_KEY = 'nkn_voice_nickname_v1';
 
 const DEFAULT_SETTINGS = {
-  strategy: 'mqtt',
+  strategy: 'nostr',
   turnUrls: '',
   turnUsername: '',
   turnCredential: '',
@@ -63,7 +63,7 @@ export function loadSettings() {
     }
     const parsed = JSON.parse(raw);
     return {
-      strategy: ['mqtt', 'nostr', 'torrent'].includes(parsed.strategy) ? parsed.strategy : 'mqtt',
+      strategy: ['nostr', 'mqtt', 'torrent'].includes(parsed.strategy) ? parsed.strategy : 'nostr',
       turnUrls: typeof parsed.turnUrls === 'string' ? parsed.turnUrls : '',
       turnUsername: typeof parsed.turnUsername === 'string' ? parsed.turnUsername : '',
       turnCredential: typeof parsed.turnCredential === 'string' ? parsed.turnCredential : '',
