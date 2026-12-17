@@ -50,7 +50,7 @@ export class P2PClient {
     this.iceFailureNotified = false;
 
     const strategy = settings?.strategy || 'mqtt';
-    const moduleUrl = `https://esm.sh/trystero@${TRYSTERO_VERSION}/${strategy}`;
+    const moduleUrl = `https://esm.sh/@trystero-p2p/${strategy}@${TRYSTERO_VERSION}`;
     const trystero = await import(moduleUrl);
 
     this.selfId = trystero.selfId;
