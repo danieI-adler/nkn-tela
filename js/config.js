@@ -2,6 +2,20 @@ export const APP_ID = 'nkn-voice-p2p-v1';
 export const TRYSTERO_VERSION = '0.25.4';
 export const DEFAULT_ROOM = 'nkn';
 
+export const FIXED_RELAYS = {
+  mqtt: [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt',
+  ],
+  nostr: [
+    'wss://nos.lol',
+    'wss://relay.damus.io',
+    'wss://purplerelay.com',
+    'wss://nostr.vulpem.com',
+  ],
+};
+
 export const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -20,11 +34,12 @@ export const BITRATE_PRESETS = {
   10000000: '10 Mbps',
 };
 
-const SETTINGS_KEY = 'nkn_voice_settings_v1';
+const SETTINGS_KEY = 'nkn_tela_settings_v2';
+const LEGACY_SETTINGS_KEY = 'nkn_voice_settings_v1';
 const NICKNAME_KEY = 'nkn_voice_nickname_v1';
 
 const DEFAULT_SETTINGS = {
-  strategy: 'nostr',
+  strategy: 'mqtt',
   turnUrls: '',
   turnUsername: '',
   turnCredential: '',
@@ -33,10 +48,22 @@ const DEFAULT_SETTINGS = {
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) {
+      const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        return {
+          ...DEFAULT_SETTINGS,
+          turnUrls: typeof legacy.turnUrls === 'string' ? legacy.turnUrls : '',
+          turnUsername: typeof legacy.turnUsername === 'string' ? legacy.turnUsername : '',
+          turnCredential: typeof legacy.turnCredential === 'string' ? legacy.turnCredential : '',
+        };
+      }
+      return { ...DEFAULT_SETTINGS };
+    }
     const parsed = JSON.parse(raw);
     return {
-      strategy: ['nostr', 'mqtt', 'torrent'].includes(parsed.strategy) ? parsed.strategy : 'nostr',
+      strategy: ['mqtt', 'nostr', 'torrent'].includes(parsed.strategy) ? parsed.strategy : 'mqtt',
       turnUrls: typeof parsed.turnUrls === 'string' ? parsed.turnUrls : '',
       turnUsername: typeof parsed.turnUsername === 'string' ? parsed.turnUsername : '',
       turnCredential: typeof parsed.turnCredential === 'string' ? parsed.turnCredential : '',

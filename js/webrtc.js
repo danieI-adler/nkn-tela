@@ -1,4 +1,4 @@
-import { APP_ID, RESOLUTION_PRESETS, TRYSTERO_VERSION, buildIceServers } from './config.js';
+import { APP_ID, FIXED_RELAYS, RESOLUTION_PRESETS, TRYSTERO_VERSION, buildIceServers } from './config.js';
 
 function mapDisplayError(err) {
   const name = err?.name || '';
@@ -49,17 +49,19 @@ export class P2PClient {
     this.nickname = nickname;
     this.iceFailureNotified = false;
 
-    const strategy = settings?.strategy || 'nostr';
+    const strategy = settings?.strategy || 'mqtt';
     const moduleUrl = `https://esm.sh/trystero@${TRYSTERO_VERSION}/${strategy}`;
     const trystero = await import(moduleUrl);
 
     this.selfId = trystero.selfId;
     const iceServers = buildIceServers(settings);
+    const fixedUrls = FIXED_RELAYS[strategy];
 
     this.room = trystero.joinRoom(
       {
         appId: APP_ID,
         rtcConfig: { iceServers },
+        ...(fixedUrls ? { relayConfig: { urls: fixedUrls, redundancy: fixedUrls.length } } : {}),
       },
       roomId
     );
